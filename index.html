@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>武侠 RPG 原型</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { overflow: hidden; background: #000; font-family: Arial, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+canvas { display: block; touch-action: none; }
+
+/* HUD */
+#hud {
+  position: fixed; top: 20px; left: 20px; z-index: 20;
+  color: #fff; font-size: 22px; font-family: 'Courier New', monospace;
+  text-shadow: 2px 2px 2px rgba(0,0,0,0.8);
+  pointer-events: none;
+}
+#score { color: #FFD700; font-weight: bold; font-size: 28px; }
+#hp { color: #FF4444; }
+
+/* Hit marker */
+#hitMarker {
+  position: fixed; top: 50%; left: 50%; z-index: 15;
+  width: 40px; height: 40px; pointer-events: none;
+  transform: translate(-50%, -50%) rotate(45deg);
+  opacity: 0; transition: opacity 0.1s;
+}
+#hitMarker.show { opacity: 1; }
+#hitMarker::before, #hitMarker::after {
+  content: ''; position: absolute; background: #FFD700;
+}
+#hitMarker::before { width: 3px; height: 100%; left: 50%; transform: translateX(-50%); }
+#hitMarker::after { height: 3px; width: 100%; top: 50%; transform: translateY(-50%); }
+
+/* Start screen */
+#startScreen {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(0,0,0,0.9);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  color: #fff; font-family: Arial, sans-serif;
+  cursor: pointer;
+}
+#startScreen h1 {
+  font-size: 48px; color: #FFD700; margin-bottom: 10px;
+  text-shadow: 0 0 20px rgba(255,215,0,0.5);
+}
+#startScreen p { font-size: 18px; color: #aaa; margin: 8px 0; }
+#startScreen .controls { margin-top: 30px; padding: 20px 30px; border-radius: 8px; background: rgba(255,255,255,0.1); }
+#startScreen .controls div { margin: 5px 0; color: #ccc; font-size: 14px; }
+#startScreen .controls kbd { background: #333; color: #fff; padding: 2px 8px; border-radius: 3px; border: 1px solid #555; font-size: 13px; }
+#startBtn { margin-top: 30px; padding: 15px 50px; font-size: 22px; background: #FFD700; color: #333; border: none; border-radius: 6px; cursor: pointer; }
+#startBtn:hover { background: #E6C200; }
+
+/* ========== TOUCH CONTROLS ========== */
+#touchContainer {
+  position: fixed; inset: 0; z-index: 12;
+  pointer-events: none; touch-action: none;
+  display: none;
+}
+/* Zone 1 - Joystick (left bottom) */
+#joystickZone {
+  position: absolute;
+  left: 0; bottom: 0;
+  width: 50%; height: 60%;
+  pointer-events: auto; touch-action: none;
+}
+#joystickBase {
+  position: absolute;
+  left: 70px; bottom: 70px;
+  width: 140px; height: 140px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.08);
+  border: 2px solid rgba(255,255,255,0.2);
+  pointer-events: none;
+}
+#joystickKnob {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 60px; height: 60px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.25);
+  border: 2px solid rgba(255,255,255,0.4);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* Zone 3 - Look control (remaining area) */
+#lookZone {
+  position: absolute;
+  right: 0; top: 0;
+  width: 100%; height: 100%;
+  pointer-events: none; touch-action: none;
+}
+#lookZone .activeArea {
+  position: absolute;
+  right: 0; top: 0;
+  width: 100%; height: 65%;
+  pointer-events: auto; touch-action: none;
+}
+
+/* Zone 2 - Action buttons (right bottom) */
+#actionZone {
+  position: absolute;
+  right: 0; bottom: 0;
+  width: 50%; height: 40%;
+  pointer-events: none; touch-action: none;
+}
+#attackBtn {
+  position: absolute;
+  right: 80px; bottom: 130px;
+  width: 80px; height: 80px;
+  border-radius: 50%;
+  background: rgba(255,50,50,0.25);
+  border: 3px solid rgba(255,50,50,0.5);
+  color: rgba(255,255,255,0.8);
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+#attackBtn.pressed { background: rgba(255,50,50,0.5); }
+#jumpBtn {
+  position: absolute;
+  right: 30px; bottom: 40px;
+  width: 70px; height: 70px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.1);
+  border: 2px solid rgba(255,255,255,0.25);
+  color: rgba(255,255,255,0.6);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+/* Touch hint */
+#touchHint {
+  position: fixed; left: 50%; bottom: 200px;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,0.6);
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 8px; padding: 8px 16px;
+  color: rgba(255,255,255,0.5); font-size: 13px;
+  pointer-events: none; z-index: 13;
+  display: none;
+}
+</style>
+</head>
+<body>
+
+<div id="startScreen">
+  <h1>🗡️ 武侠 RPG 原型</h1>
+  <p>浏览器中的武侠动作体验</p>
+  <div class="controls">
+    <div><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> 移动 &nbsp;|&nbsp; <kbd>空格</kbd> 跳跃</div>
+    <div><kbd>鼠标</kbd> 转动视角 &nbsp;|&nbsp; <kbd>左键</kbd> 攻击</div>
+    <div>📱 移动端支持触摸操作</div>
+  </div>
+  <button id="startBtn">🗡️ 开始江湖</button>
+  <p style="margin-top:12px;font-size:14px;color:#888;" id="loadingHint">加载角色模型中...</p>
+</div>
+
+<div id="hitMarker"></div>
+<div id="hud">
+  <div>得分: <span id="score">0</span></div>
+  <div style="margin-top:5px;"><span id="hp">❤️ 100</span></div>
+</div>
+
+<!-- Touch controls -->
+<div id="touchContainer">
+  <div id="lookZone"><div class="activeArea"></div></div>
+  <div id="joystickZone"><div id="joystickBase"><div id="joystickKnob"></div></div></div>
+  <div id="actionZone">
+    <div id="attackBtn">⚔️ 攻</div>
+    <div id="jumpBtn">JUMP</div>
+  </div>
+  <div id="touchHint">👆 左摇杆移动 · 右下滑动视角 · 攻击/跳跃</div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ========== SCENE SETUP ==========
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87CEEB);
+scene.fog = new THREE.Fog(0x87CEEB, 40, 80);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 150);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+// ========== LIGHTING ==========
+const ambientLight = new THREE.AmbientLight(0x404060, 0.6);
+scene.add(ambientLight);
+
+const sunLight = new THREE.DirectionalLight(0xFFEECC, 1.5);
+sunLight.position.set(50, 100, 30);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.width = 2048;
+sunLight.shadow.mapSize.height = 2048;
+sunLight.shadow.camera.near = 0.5;
+sunLight.shadow.camera.far = 150;
+sunLight.shadow.camera.left = -50;
+sunLight.shadow.camera.right = 50;
+sunLight.shadow.camera.top = 50;
+sunLight.shadow.camera.bottom = -50;
+scene.add(sunLight);
+
+const fillLight = new THREE.DirectionalLight(0x8888FF, 0.4);
+fillLight.position.set(-30, 50, -20);
+scene.add(fillLight);
+
+const hemiLight = new THREE.HemisphereLight(0x87CEEB, 0x6B8E23, 0.8);
+scene.add(hemiLight);
+
+// ========== GROUND ==========
+const groundGeo = new THREE.PlaneGeometry(80, 80);
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x8B7355, roughness: 0.9, metalness: 0 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const gridHelper = new THREE.GridHelper(80, 40, 0x6B5B3E, 0x5C4A32);
+gridHelper.position.y = 0.05;
+scene.add(gridHelper);
+
+// ========== BOUNDARY WALLS (古风木栏) ==========
+function createFence(x, y, z, w, h, d, color = 0x8B4513) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return { x, y, z, w, h, d };
+}
+
+const fences = [];
+const FENCE_COLOR = 0x8B4513;
+fences.push(createFence(0, 1, -40, 80, 2, 0.5, FENCE_COLOR));
+fences.push(createFence(0, 1, 40, 80, 2, 0.5, FENCE_COLOR));
+fences.push(createFence(-40, 1, 0, 0.5, 2, 80, FENCE_COLOR));
+fences.push(createFence(40, 1, 0, 0.5, 2, 80, FENCE_COLOR));
+
+// ========== DECORATIVE TREES ==========
+function createTree(x, z) {
+  const trunkGeo = new THREE.CylinderGeometry(0.15, 0.25, 1.5);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5C4033 });
+  const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+  trunk.position.set(x, 0.75, z);
+  trunk.castShadow = true;
+  scene.add(trunk);
+
+  const crownGeo = new THREE.ConeGeometry(1.0, 1.5, 6);
+  const crownMat = new THREE.MeshStandardMaterial({ color: 0x2F4F2F });
+  const crown = new THREE.Mesh(crownGeo, crownMat);
+  crown.position.set(x, 1.8, z);
+  crown.castShadow = true;
+  scene.add(crown);
+}
+
+const treePositions = [
+  [-35, -30], [-30, -35], [35, -30], [30, -35],
+  [-35, 30], [-30, 35], [35, 30], [30, 35],
+  [-25, -25], [25, -25], [-25, 25], [25, 25]
+];
+treePositions.forEach(p => createTree(p[0], p[1]));
+
+// ========== DECORATIVE LANTERNS ==========
+function createLantern(x, z) {
+  const poleGeo = new THREE.CylinderGeometry(0.05, 0.08, 2);
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x4A3728 });
+  const pole = new THREE.Mesh(poleGeo, poleMat);
+  pole.position.set(x, 1, z);
+  scene.add(pole);
+
+  const boxGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+  const boxMat = new THREE.MeshStandardMaterial({ color: 0xCC3333, emissive: 0xFF4444, emissiveIntensity: 0.3 });
+  const box = new THREE.Mesh(boxGeo, boxMat);
+  box.position.set(x, 2.2, z);
+  scene.add(box);
+}
+createLantern(-15, -15);
+createLantern(15, -15);
+createLantern(-15, 15);
+createLantern(15, 15);
+
+// ========== WOODEN DUMMY TARGETS ==========
+const targets = [];
+let score = 0;
+
+function createDummy(x, z) {
+  const group = new THREE.Group();
+  
+  // Post
+  const postGeo = new THREE.CylinderGeometry(0.08, 0.1, 1.2);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x5C4033 });
+  const post = new THREE.Mesh(postGeo, postMat);
+  post.position.y = 0.6;
+  group.add(post);
+
+  // Body (straw padding)
+  const bodyGeo = new THREE.CylinderGeometry(0.25, 0.3, 0.6);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xC4A882 });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 1.3;
+  body.castShadow = true;
+  group.add(body);
+
+  // Head
+  const headGeo = new THREE.SphereGeometry(0.18, 8, 8);
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xD4A574 });
+  const head = new THREE.Mesh(headGeo, headMat);
+  head.position.y = 1.7;
+  head.castShadow = true;
+  group.add(head);
+
+  group.position.set(x, 0, z);
+  group.castShadow = true;
+  scene.add(group);
+
+  targets.push({
+    group, active: true, respawnTimer: 0,
+    origRotY: group.rotation.y,
+    hitAnim: 0  // hit animation timer
+  });
+  return group;
+}
+
+createDummy(-5, -8);
+createDummy(0, -10);
+createDummy(5, -8);
+createDummy(-3, -12);
+createDummy(3, -12);
+
+// ========== PLAYER MODEL ==========
+let playerModel = null;
+let playerModelLoaded = false;
+let swordModel = null;
+let swordModelLoaded = false;
+
+const player = {
+  position: new THREE.Vector3(0, 1.7, 0),
+  velocity: new THREE.Vector3(0, 0, 0),
+  onGround: false,
+  hp: 100
+};
+
+const modelLoader = new GLTFLoader();
+
+// Load player character
+modelLoader.load('./models/player.glb', (gltf) => {
+  playerModel = gltf.scene;
+  playerModel.scale.set(0.8, 0.8, 0.8);
+  playerModel.visible = true;
+  playerModel.traverse((node) => {
+    if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; }
+  });
+  scene.add(playerModel);
+  playerModelLoaded = true;
+  document.getElementById('loadingHint').textContent = '';
+}, undefined, (err) => {
+  console.warn('Player model load failed:', err);
+  document.getElementById('loadingHint').textContent = '角色模型加载失败，使用替代显示';
+});
+
+// Load sword (if separate weapon needed)
+modelLoader.load('./models/sword.glb', (gltf) => {
+  swordModel = gltf.scene;
+  swordModel.scale.set(0.8, 0.8, 0.8);
+  swordModel.visible = false; // hidden unless attached to character
+  swordModel.traverse((node) => {
+    if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; }
+  });
+  scene.add(swordModel);
+  swordModelLoaded = true;
+});
+
+// ========== THIRD PERSON CAMERA ==========
+let yaw = 0;
+let pitch = -0.3;
+const THIRD_PERSON_DIST = 3.5;
+const THIRD_PERSON_HEIGHT = 1.8;
+const CAMERA_LERP_SPEED = 6;
+
+// ========== INPUT ==========
+const keys = {};
+let isLocked = false;
+
+document.addEventListener('keydown', e => { keys[e.code] = true; });
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+renderer.domElement.addEventListener('click', () => {
+  if (!isLocked && document.getElementById('startScreen').style.display !== 'none') return;
+  if (!isLocked && !isTouchDevice) renderer.domElement.requestPointerLock();
+});
+
+document.addEventListener('pointerlockchange', () => {
+  isLocked = document.pointerLockElement === renderer.domElement;
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (!isLocked || isTouchDevice) return;
+  yaw -= e.movementX * 0.003;
+  pitch -= e.movementY * 0.003;
+  pitch = Math.max(-Math.PI/3, Math.min(Math.PI/3, pitch));
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && isLocked) document.exitPointerLock();
+});
+
+document.addEventListener('mousedown', (e) => { if (e.button === 0) keys['Mouse0'] = true; });
+document.addEventListener('mouseup', (e) => { if (e.button === 0) keys['Mouse0'] = false; });
+
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+// ========== TOUCH CONTROLS (3 ZONES) ==========
+const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
+let touchInput = {
+  moveX: 0, moveY: 0,
+  lookX: 0, lookY: 0,
+  attacking: false, jumping: false
+};
+let joystickActive = false;
+let joystickTouchId = null;
+let lookTouchId = null;
+let lastLookX = 0, lastLookY = 0;
+
+const touchContainer = document.getElementById('touchContainer');
+const joystickZone = document.getElementById('joystickZone');
+const lookZone = document.getElementById('lookZone');
+const attackBtn = document.getElementById('attackBtn');
+const jumpBtn = document.getElementById('jumpBtn');
+const touchHint = document.getElementById('touchHint');
+
+if (isTouchDevice) {
+  touchContainer.style.display = 'block';
+  touchHint.style.display = 'block';
+  setTimeout(() => { touchHint.style.display = 'none'; }, 5000);
+  isLocked = true; // Touch mode: always locked
+}
+
+// Zone 1: Joystick
+joystickZone.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (joystickActive) return;
+  const touch = e.changedTouches[0];
+  joystickTouchId = touch.identifier;
+  joystickActive = true;
+  const base = document.getElementById('joystickBase');
+  const rect = base.getBoundingClientRect();
+  handleJoystick(touch.clientX, touch.clientY, rect);
+}, { passive: false });
+
+joystickZone.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const touch = findTouch(e.changedTouches, joystickTouchId);
+  if (!touch) return;
+  const base = document.getElementById('joystickBase');
+  const rect = base.getBoundingClientRect();
+  handleJoystick(touch.clientX, touch.clientY, rect);
+}, { passive: false });
+
+joystickZone.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  if (!joystickActive) return;
+  joystickActive = false;
+  joystickTouchId = null;
+  touchInput.moveX = 0; touchInput.moveY = 0;
+  document.getElementById('joystickKnob').style.transform = 'translate(-50%, -50%)';
+}, { passive: false });
+
+joystickZone.addEventListener('touchcancel', () => {
+  joystickActive = false; joystickTouchId = null;
+  touchInput.moveX = 0; touchInput.moveY = 0;
+  document.getElementById('joystickKnob').style.transform = 'translate(-50%, -50%)';
+}, { passive: false });
+
+function handleJoystick(tx, ty, rect) {
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let dx = tx - cx;
+  let dy = ty - cy;
+  const maxR = 50;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+  const clamped = Math.min(dist, maxR);
+  const angle = Math.atan2(dy, dx);
+  const kx = Math.cos(angle) * clamped;
+  const ky = Math.sin(angle) * clamped;
+  document.getElementById('joystickKnob').style.transform = `translate(calc(-50% + ${kx}px), calc(-50% + ${ky}px))`;
+  const norm = dist > 0 ? Math.min(dist / maxR, 1) : 0;
+  if (dist > 8) {
+    touchInput.moveX = (dx / dist) * norm;
+    touchInput.moveY = (dy / dist) * norm;
+  } else {
+    touchInput.moveX = 0; touchInput.moveY = 0;
+  }
+}
+
+// Zone 3: Look control (entire screen remaining area)
+const lookActiveArea = lookZone.querySelector('.activeArea');
+
+lookActiveArea.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const touch = e.changedTouches[0];
+  lookTouchId = touch.identifier;
+  lastLookX = touch.clientX;
+  lastLookY = touch.clientY;
+}, { passive: false });
+
+lookActiveArea.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const touch = findTouch(e.changedTouches, lookTouchId);
+  if (!touch) return;
+  const dx = touch.clientX - lastLookX;
+  const dy = touch.clientY - lastLookY;
+  yaw -= dx * 0.005;
+  pitch -= dy * 0.005;
+  pitch = Math.max(-Math.PI/3, Math.min(Math.PI/3, pitch));
+  lastLookX = touch.clientX;
+  lastLookY = touch.clientY;
+}, { passive: false });
+
+lookActiveArea.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  const touch = findTouch(e.changedTouches, lookTouchId);
+  if (!touch) return;
+  lookTouchId = null;
+}, { passive: false });
+
+lookActiveArea.addEventListener('touchcancel', () => { lookTouchId = null; }, { passive: false });
+
+// Zone 2: Attack button
+attackBtn.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  touchInput.attacking = true;
+  attackBtn.classList.add('pressed');
+}, { passive: false });
+attackBtn.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  touchInput.attacking = false;
+  attackBtn.classList.remove('pressed');
+}, { passive: false });
+attackBtn.addEventListener('touchcancel', () => {
+  touchInput.attacking = false;
+  attackBtn.classList.remove('pressed');
+}, { passive: false });
+
+// Zone 2: Jump button
+jumpBtn.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  touchInput.jumping = true;
+}, { passive: false });
+jumpBtn.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  touchInput.jumping = false;
+}, { passive: false });
+jumpBtn.addEventListener('touchcancel', () => { touchInput.jumping = false; }, { passive: false });
+
+function findTouch(list, id) {
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].identifier === id) return list[i];
+  }
+  return null;
+}
+
+// ========== COMBAT ==========
+const attackCooldown = { current: 0, max: 0.5 };
+const ATTACK_RANGE = 2.5;
+const ATTACK_ANGLE = Math.PI / 3; // 60°
+let isAttacking = false;
+let attackAnimTime = 0;
+
+function meleeAttack() {
+  if (attackCooldown.current > 0) return;
+  attackCooldown.current = attackCooldown.max;
+  isAttacking = true;
+  attackAnimTime = 0;
+
+  const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+
+  let hit = false;
+  for (const t of targets) {
+    if (!t.active) continue;
+    const toTarget = new THREE.Vector3()
+      .copy(t.group.position)
+      .sub(player.position);
+    toTarget.y = 0;
+    const dist = toTarget.length();
+    if (dist > ATTACK_RANGE) continue;
+    toTarget.normalize();
+    const angle = forward.angleTo(toTarget);
+    if (angle < ATTACK_ANGLE / 2) {
+      hit = true;
+      t.active = false;
+      t.respawnTimer = 2.0;
+      t.hitAnim = 0.3;
+      score += 10;
+      document.getElementById('score').textContent = score;
+      const hm = document.getElementById('hitMarker');
+      hm.classList.add('show');
+      setTimeout(() => hm.classList.remove('show'), 150);
+      break;
+    }
+  }
+}
+
+function isInsideFence(px, pz) {
+  for (const f of fences) {
+    const rx = Math.abs(px - f.x);
+    const rz = Math.abs(pz - f.z);
+    if (rx < f.w/2 + 0.4 && rz < f.d/2 + 0.4) return true;
+  }
+  return false;
+}
+
+// ========== GAME LOOP ==========
+const clock = new THREE.Clock();
+const SPEED = 8;
+const JUMP_VELOCITY = 6;
+const GRAVITY = 25;
+
+function update(dt) {
+  // Attack cooldown
+  if (attackCooldown.current > 0) attackCooldown.current -= dt;
+
+  // Attack animation
+  if (isAttacking) {
+    attackAnimTime += dt;
+    if (attackAnimTime > 0.2) { isAttacking = false; }
+  }
+
+  // Respawn dummies
+  for (const t of targets) {
+    if (!t.active && t.respawnTimer > 0) {
+      t.respawnTimer -= dt;
+      if (t.respawnTimer <= 0) {
+        t.active = true;
+      }
+    }
+    // Hit animation (sway back and forth)
+    if (t.hitAnim > 0) {
+      t.hitAnim -= dt;
+      const sway = Math.sin(t.hitAnim * 20) * 0.3 * (t.hitAnim / 0.3);
+      t.group.rotation.y = sway;
+    } else if (t.active) {
+      t.group.rotation.y = 0;
+    }
+  }
+
+  // --- INPUT ---
+  let moveForward = 0, moveRight = 0;
+
+  if (isTouchDevice && joystickActive) {
+    moveForward = -touchInput.moveY;
+    moveRight = touchInput.moveX;
+  } else {
+    if (keys['KeyW']) moveForward += 1;
+    if (keys['KeyS']) moveForward -= 1;
+    if (keys['KeyA']) moveRight -= 1;
+    if (keys['KeyD']) moveRight += 1;
+  }
+
+  // Movement direction
+  const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+  const right = new THREE.Vector3(forward.z, 0, -forward.x);
+
+  const moveDir = new THREE.Vector3(0, 0, 0);
+  moveDir.add(forward.clone().multiplyScalar(moveForward));
+  moveDir.add(right.clone().multiplyScalar(moveRight));
+
+  if (moveDir.length() > 0) {
+    moveDir.normalize().multiplyScalar(SPEED);
+  }
+
+  // Gravity
+  player.velocity.y -= GRAVITY * dt;
+
+  // Jump
+  const wantsJump = keys['Space'] || (isTouchDevice && touchInput.jumping);
+  if (wantsJump && player.onGround) {
+    player.velocity.y = JUMP_VELOCITY;
+    player.onGround = false;
+  }
+
+  // Horizontal movement
+  player.velocity.x = moveDir.x;
+  player.velocity.z = moveDir.z;
+
+  // Apply position
+  player.position.x += player.velocity.x * dt;
+  player.position.z += player.velocity.z * dt;
+
+  // Boundary collision
+  player.position.x = Math.max(-38, Math.min(38, player.position.x));
+  player.position.z = Math.max(-38, Math.min(38, player.position.z));
+
+  // Vertical
+  player.position.y += player.velocity.y * dt;
+
+  if (player.position.y <= 1.7) {
+    player.position.y = 1.7;
+    player.velocity.y = 0;
+    player.onGround = true;
+  }
+
+  // --- CAMERA ---
+  const camOffset = new THREE.Vector3(0, THIRD_PERSON_HEIGHT, THIRD_PERSON_DIST);
+  camOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+  const targetCamPos = new THREE.Vector3().copy(player.position).add(camOffset);
+  camera.position.lerp(targetCamPos, Math.min(1, CAMERA_LERP_SPEED * dt));
+  camera.lookAt(player.position.x, player.position.y + 1.2, player.position.z);
+
+  // --- PLAYER MODEL ---
+  if (playerModel && playerModelLoaded) {
+    playerModel.position.set(player.position.x, player.position.y - 1.0, player.position.z);
+    playerModel.rotation.y = yaw;
+
+    // Attack animation - lean forward
+    if (isAttacking) {
+      const lean = Math.sin(attackAnimTime / 0.2 * Math.PI) * 0.3;
+      playerModel.rotation.x = lean;
+    } else {
+      playerModel.rotation.x = 0;
+    }
+  }
+
+  // --- COMBAT (desktop) ---
+  if ((isLocked && keys['Mouse0'] && !isTouchDevice) ||
+      (isTouchDevice && touchInput.attacking)) {
+    meleeAttack();
+  }
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  update(dt);
+  renderer.render(scene, camera);
+}
+
+// ========== RESIZE ==========
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ========== START ==========
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('startScreen').addEventListener('click', startGame);
+
+function startGame() {
+  document.getElementById('startScreen').style.display = 'none';
+  // Set initial camera
+  const offset = new THREE.Vector3(0, THIRD_PERSON_HEIGHT, THIRD_PERSON_DIST);
+  offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+  camera.position.copy(player.position).add(offset);
+  camera.lookAt(player.position.x, player.position.y + 1.2, player.position.z);
+  if (!isTouchDevice) renderer.domElement.requestPointerLock();
+}
+
+animate();
+console.log('武侠 RPG Proto started!');
+</script>
+</body>
+</html>
