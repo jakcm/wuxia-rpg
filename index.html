@@ -96,8 +96,8 @@ canvas { display: block; touch-action: none; }
 #lookZone .activeArea {
   position: absolute;
   right: 0; top: 0;
-  width: 100%; height: 65%;
-  pointer-events: auto; touch-action: none;
+  width: 100%; height: 0%;
+  pointer-events: none; touch-action: none;
 }
 
 /* Zone 2 - Action buttons (right bottom) */
@@ -137,6 +137,34 @@ canvas { display: block; touch-action: none; }
   pointer-events: auto;
 }
 
+/* Camera joystick - right side */
+#cameraJoystickZone {
+  position: absolute;
+  right: 0; top: 0;
+  width: 50%; height: 65%;
+  pointer-events: auto; touch-action: none;
+}
+#cameraJoystickBase {
+  position: absolute;
+  right: 80px; top: 50%;
+  transform: translateY(-50%);
+  width: 160px; height: 160px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  pointer-events: none;
+}
+#cameraJoystickKnob {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 50px; height: 50px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.15);
+  border: 1px solid rgba(255,255,255,0.25);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
 /* Touch hint */
 #touchHint {
   position: fixed; left: 50%; bottom: 200px;
@@ -173,6 +201,7 @@ canvas { display: block; touch-action: none; }
 <!-- Touch controls -->
 <div id="touchContainer">
   <div id="lookZone"><div class="activeArea"></div></div>
+  <div id="cameraJoystickZone"><div id="cameraJoystickBase"><div id="cameraJoystickKnob"></div></div></div>
   <div id="joystickZone"><div id="joystickBase"><div id="joystickKnob"></div></div></div>
   <div id="actionZone">
     <div id="attackBtn">⚔️ 攻</div>
@@ -587,6 +616,65 @@ function findTouch(list, id) {
   return null;
 }
 
+// ========== CAMERA JOYSTICK (right side) ==========
+let cameraJoystickActive = false;
+let cameraJoystickTouchId = null;
+
+const cameraJoystickZone = document.getElementById('cameraJoystickZone');
+
+cameraJoystickZone.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (cameraJoystickActive) return;
+  const touch = e.changedTouches[0];
+  cameraJoystickTouchId = touch.identifier;
+  cameraJoystickActive = true;
+  window._camJoyLastX = touch.clientX;
+  window._camJoyLastY = touch.clientY;
+}, { passive: false });
+
+cameraJoystickZone.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const touch = findTouch(e.changedTouches, cameraJoystickTouchId);
+  if (!touch) return;
+
+  const dx = touch.clientX - window._camJoyLastX;
+  const dy = touch.clientY - window._camJoyLastY;
+
+  // Update knob visual
+  const rect = cameraJoystickZone.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const kdx = touch.clientX - cx;
+  const kdy = touch.clientY - cy;
+  const maxR = 55;
+  const dist = Math.sqrt(kdx*kdx + kdy*kdy);
+  const clamped = Math.min(dist, maxR);
+  const angle = Math.atan2(kdy, kdx);
+  document.getElementById('cameraJoystickKnob').style.transform =
+    `translate(calc(-50% + ${Math.cos(angle) * clamped}px), calc(-50% + ${Math.sin(angle) * clamped}px))`;
+
+  // Apply camera rotation (delta-based, same as mouse)
+  yaw -= dx * 0.005;
+  pitch -= dy * 0.005;
+  pitch = Math.max(-Math.PI/3, Math.min(Math.PI/3, pitch));
+
+  window._camJoyLastX = touch.clientX;
+  window._camJoyLastY = touch.clientY;
+}, { passive: false });
+
+cameraJoystickZone.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  cameraJoystickActive = false;
+  cameraJoystickTouchId = null;
+  document.getElementById('cameraJoystickKnob').style.transform = 'translate(-50%, -50%)';
+}, { passive: false });
+
+cameraJoystickZone.addEventListener('touchcancel', () => {
+  cameraJoystickActive = false;
+  cameraJoystickTouchId = null;
+  document.getElementById('cameraJoystickKnob').style.transform = 'translate(-50%, -50%)';
+}, { passive: false });
+
 // ========== COMBAT ==========
 const attackCooldown = { current: 0, max: 0.5 };
 const ATTACK_RANGE = 2.5;
@@ -676,7 +764,7 @@ function update(dt) {
 
   if (isTouchDevice && joystickActive) {
     moveForward = -touchInput.moveY;
-    moveRight = touchInput.moveX;
+    moveRight = -touchInput.moveX;
   } else {
     if (keys['KeyW']) moveForward += 1;
     if (keys['KeyS']) moveForward -= 1;
@@ -737,7 +825,7 @@ function update(dt) {
   // --- PLAYER MODEL ---
   if (playerModel && playerModelLoaded) {
     playerModel.position.set(player.position.x, player.position.y - 1.0, player.position.z);
-    playerModel.rotation.y = yaw;
+    playerModel.rotation.y = yaw + Math.PI;
 
     // Attack animation - lean forward
     if (isAttacking) {
