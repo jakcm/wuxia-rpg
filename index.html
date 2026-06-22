@@ -816,7 +816,9 @@ function update(dt) {
   }
 
   // --- CAMERA ---
-  const camOffset = new THREE.Vector3(0, THIRD_PERSON_HEIGHT, THIRD_PERSON_DIST);
+  // Apply pitch (vertical), then yaw (horizontal)
+  const camOffset = new THREE.Vector3(0, 0, THIRD_PERSON_DIST);
+  camOffset.applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch);
   camOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
   const targetCamPos = new THREE.Vector3().copy(player.position).add(camOffset);
   camera.position.lerp(targetCamPos, Math.min(1, CAMERA_LERP_SPEED * dt));
@@ -864,7 +866,8 @@ document.getElementById('startScreen').addEventListener('click', startGame);
 function startGame() {
   document.getElementById('startScreen').style.display = 'none';
   // Set initial camera
-  const offset = new THREE.Vector3(0, THIRD_PERSON_HEIGHT, THIRD_PERSON_DIST);
+  const offset = new THREE.Vector3(0, 0, THIRD_PERSON_DIST);
+  offset.applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch);
   offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
   camera.position.copy(player.position).add(offset);
   camera.lookAt(player.position.x, player.position.y + 1.2, player.position.z);
